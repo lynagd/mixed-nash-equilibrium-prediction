@@ -9,7 +9,7 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from neural_network.models import EquivariantNet, PaddedMLP
 
-LABEL_WEIGHT = 0.01  # poids de l'ecart avec l'equilibre du dataset
+LABEL_WEIGHT = 0.0  # poids de l'ecart avec le label (0 = exploitabilite seule, le meilleur en test)
 STEPS = 4000
 BATCH = 256
 
@@ -49,9 +49,10 @@ def train(model, data, steps=STEPS, label_weight=LABEL_WEIGHT):
 
 
 if __name__ == "__main__":
-    torch.manual_seed(0)
-    random.seed(0)
-    for name, model in [("mlp", PaddedMLP()), ("equivariant", EquivariantNet())]:
+    for name, cls in [("mlp", PaddedMLP), ("equivariant", EquivariantNet)]:
+        torch.manual_seed(0)
+        random.seed(0)
+        model = cls()
         print(name)
         train(model, load_dataset())
         torch.save(model.state_dict(), f"neural_network/{name}.pt")
