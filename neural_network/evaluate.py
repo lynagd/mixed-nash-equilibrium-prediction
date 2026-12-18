@@ -32,7 +32,7 @@ if __name__ == "__main__":
               "equivariant": load(EquivariantNet, "equivariant")}
     rng = np.random.RandomState(123)  # jeux de test, differents de l'entrainement
     rows = []
-    for size in range(2, 9):
+    for size in [2, 3, 4, 5, 6, 7, 8, 10, 15, 20]:
         games = [random_game(size, size, rng) for _ in range(GAMES_PER_SIZE)]
         games = [(normalize(A), normalize(B)) for A, B in games]
         uniform = np.ones(size) / size
@@ -40,6 +40,9 @@ if __name__ == "__main__":
                "hasard_uniforme": np.mean(
                    [exploitability_np(A, B, uniform, uniform) for A, B in games])}
         for name, model in models.items():
+            if name == "mlp" and size > 8:  # le MLP est limite a 8 x 8
+                row[name] = np.nan
+                continue
             row[name] = np.mean(
                 [exploitability_np(A, B, *predict(model, A, B)) for A, B in games])
         rows.append(row)

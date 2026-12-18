@@ -32,13 +32,18 @@ class LineColumnLayer(nn.Module):
 
     def __init__(self, c_in, c_out):
         super().__init__()
-        self.linear = nn.Linear(4 * c_in, c_out)
+        self.linear = nn.Linear(7 * c_in, c_out)
 
     def forward(self, h):  # h : (batch, m, n, canaux)
-        row = h.mean(dim=2, keepdim=True).expand_as(h)
-        col = h.mean(dim=1, keepdim=True).expand_as(h)
-        all_ = h.mean(dim=(1, 2), keepdim=True).expand_as(h)
-        return self.linear(torch.cat([h, row, col, all_], dim=-1))
+        # moyenne ET maximum : le maximum aide a reperer les meilleures reponses
+        stats = [h,
+                 h.mean(dim=2, keepdim=True).expand_as(h),
+                 h.mean(dim=1, keepdim=True).expand_as(h),
+                 h.mean(dim=(1, 2), keepdim=True).expand_as(h),
+                 h.amax(dim=2, keepdim=True).expand_as(h),
+                 h.amax(dim=1, keepdim=True).expand_as(h),
+                 h.amax(dim=(1, 2), keepdim=True).expand_as(h)]
+        return self.linear(torch.cat(stats, dim=-1))
 
 
 class EquivariantNet(nn.Module):
@@ -49,13 +54,15 @@ class EquivariantNet(nn.Module):
         sizes = [2] + [channels] * depth
         self.layers = nn.ModuleList(
             [LineColumnLayer(a, b) for a, b in zip(sizes[:-1], sizes[1:])])
-        self.head_x = nn.Linear(channels, 1)
-        self.head_y = nn.Linear(channels, 1)
+        self.head_x = nn.Linear(2 * channels, 1)
+        self.head_y = nn.Linear(2 * channels, 1)
 
     def forward(self, A, B):
         h = torch.stack([A, B], dim=-1)
         for layer in self.layers:
             h = torch.relu(layer(h))
-        x = torch.softmax(self.head_x(h.mean(dim=2)).squeeze(-1), dim=1)
-        y = torch.softmax(self.head_y(h.mean(dim=1)).squeeze(-1), dim=1)
+        hx = torch.cat([h.mean(dim=2), h.amax(dim=2)], dim=-1)  # une ligne par strategie
+        hy = torch.cat([h.mean(dim=1), h.amax(dim=1)], dim=-1)  # une colonne par strategie
+        x = torch.softmax(self.head_x(hx).squeeze(-1), dim=1)
+        y = torch.softmax(self.head_y(hy).squeeze(-1), dim=1)
         return x, y

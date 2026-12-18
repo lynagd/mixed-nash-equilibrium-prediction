@@ -8,14 +8,17 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from common import KNOWN, exploitability_np, normalize, random_game
+from data.classic_games import classic_game
+
+CLASSIC_SHARE = 0.2   # part de jeux classiques dans l'apprentissage
 
 
 def solve(A, B):
     """Notre solveur : on essaie les supports de meme taille k.
     Pour chaque couple de supports, on resout le systeme d'indifference,
-    puis on garde la premiere solution qui est un equilibre."""
+    en commencant par les plus grands supports (equilibres mixtes)."""
     m, n = A.shape
-    for k in range(1, min(m, n) + 1):
+    for k in range(min(m, n), 0, -1):   # grands supports (mixtes) d'abord
         rows = np.array(list(combinations(range(m), k)))
         cols = np.array(list(combinations(range(n), k)))
         I = np.repeat(rows, len(cols), axis=0)   # tous les couples (I, J)
@@ -61,29 +64,51 @@ def existing_games():
     return [(normalize(A), normalize(B), x, y) for A, B, x, y in games]
 
 
-def build(path, sizes, per_shape, seed, extra=()):
-    """Cles du fichier : A_mxn, B_mxn, x_mxn, y_mxn."""
+def has_pure(A, B):
+    """Vrai si le jeu a au moins un equilibre en strategies pures."""
+    return ((A >= A.max(0, keepdims=True)) & (B >= B.max(1, keepdims=True))).any()
+
+
+def build(path, sizes, per_shape, seed, extra=(), balanced=False):
+    """Cles du fichier : A_mxn, B_mxn, x_mxn, y_mxn.
+    balanced=True : 40 % de jeux avec equilibre pur, 40 % sans, 20 % classiques."""
     rng = np.random.RandomState(seed)
     data = {}
-    total = 0
+    total = mixed = 0
     for m in sizes:
         for n in sizes:
             games = []
+            if balanced:
+                n_classic = int(per_shape * CLASSIC_SHARE)
+                for _ in range(n_classic):
+                    A, B, x, y = classic_game(m, n, rng)
+                    A, B = normalize(A), normalize(B)
+                    assert exploitability_np(A, B, x, y) < 1e-10
+                    games.append((A, B, x, y))
+                quota = {True: (per_shape - n_classic) // 2}
+                quota[False] = per_shape - n_classic - quota[True]
             while len(games) < per_shape:
                 A, B = random_game(m, n, rng)
                 A, B = normalize(A), normalize(B)
+                if balanced:
+                    pure = bool(has_pure(A, B))
+                    if quota[pure] == 0:
+                        continue
                 solution = solve(A, B)
                 if solution is not None:
                     games.append((A, B, *solution))
+                    if balanced:
+                        quota[pure] -= 1
             games += [g for g in extra if g[0].shape == (m, n)]
             for key, values in zip("ABxy", zip(*games)):
                 data[f"{key}_{m}x{n}"] = np.array(values, dtype=np.float32)
             total += len(games)
+            mixed += sum(np.max(g[2]) < 0.999 or np.max(g[3]) < 0.999 for g in games)
     np.savez_compressed(path, **data)
-    print(f"{path} : {total} jeux")
+    print(f"{path} : {total} jeux, {mixed / total:.0%} avec equilibre mixte")
 
 
 if __name__ == "__main__":
     build("data/train.npz", [2, 3, 4, 5], per_shape=2000, seed=1,
-          extra=existing_games())
+          extra=existing_games(), balanced=True)
     build("data/test_unseen.npz", [6, 7, 8], per_shape=200, seed=2)
